@@ -1,0 +1,29 @@
+[package]
+name = "auto-youtube-studio"
+version = "1.1.5"
+edition = "2021"
+description = "Desktop application for automated YouTube channel planning, content generation, rendering, and publishing"
+
+[dependencies]
+eframe = "0.31"
+egui = "0.31"
+egui-phosphor = { version = "0.9", features = ["regular", "fill"] }
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+anyhow = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+urlencoding = "2"
+open = "5"
+tiny_http = "0.12"
+base64 = "0.22"
+sha2 = "0.10"
+redis = { version = "0.27", features = ["tokio-comp"] }
+futures-util = "0.3"
+tray-icon = "0.20"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"

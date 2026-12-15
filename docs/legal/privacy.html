@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Build Channel</title>
+  <style>
+    :root {
+      --bg: #121212;
+      --surface: #1e1e1e;
+      --border: #2e2e2e;
+      --text: #f8fafc;
+      --muted: #b3b3b3;
+      --accent: #f44336;
+      --link: #90caf9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 40px 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      line-height: 1.7;
+    }
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 40px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 2rem;
+      letter-spacing: -0.02em;
+    }
+    .brand { color: var(--accent); font-weight: 700; }
+    .updated {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-bottom: 28px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    h2 {
+      margin-top: 28px;
+      font-size: 1.2rem;
+      color: #ffffff;
+    }
+    p, li { color: #d4d4d8; }
+    ul { padding-left: 20px; }
+    a { color: var(--link); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer {
+      margin-top: 36px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>Privacy Policy</h1>
+    <div class="updated">
+      Application: <span class="brand">Build Channel</span> &middot; Last updated: December 10, 2026
+    </div>
+
+    <p>
+      This Privacy Policy explains how <strong>Build Channel</strong> ("we", "our", or "the App")
+      collects, uses, and protects your information when you use the Build Channel desktop
+      application and connect your third-party accounts such as TikTok or YouTube.
+    </p>
+
+    <h2>1. Local-First Architecture</h2>
+    <p>
+      Build Channel is a local desktop application. Your projects, video scripts, rendered video
+      files, and OAuth tokens are stored <strong>locally on your own computer</strong>. We do not
+      operate a central cloud server that collects, stores, or sells your personal data.
+    </p>
+
+    <h2>2. Information We Access via Third-Party APIs</h2>
+    <p>
+      When you explicitly authorize Build Channel via OAuth (for example, TikTok Login Kit &amp;
+      Content Posting API or Google/YouTube OAuth 2.0), the App accesses only the minimum data
+      required to perform the actions you initiate:
+    </p>
+    <ul>
+      <li><strong>Basic Profile Information (<code>user.info.basic</code>):</strong> Your display name and avatar so the App can show which TikTok or YouTube channel is currently connected.</li>
+      <li><strong>Video Publishing Permissions (<code>video.publish</code>, <code>video.upload</code>, <code>youtube.upload</code>):</strong> Used strictly to upload and publish the videos, captions, thumbnails, and privacy settings that you create and approve inside the App.</li>
+      <li><strong>OAuth Tokens:</strong> Access tokens and refresh tokens are stored solely in your local application database on your device so you remain signed in between sessions.</li>
+    </ul>
+
+    <h2>3. How We Use Information</h2>
+    <p>We use the information strictly to:</p>
+    <ul>
+      <li>Authenticate your connected TikTok and YouTube accounts.</li>
+      <li>Display your connected channel identity and publishing status inside the App.</li>
+      <li>Upload and publish your approved videos directly to your chosen platform.</li>
+    </ul>
+    <p>
+      We <strong>never</strong> sell, rent, trade, or share your personal data or OAuth tokens with
+      third-party advertisers, data brokers, or external analytics services.
+    </p>
+
+    <h2>4. Data Sharing &amp; Third-Party Policies</h2>
+    <p>
+      When you publish content, your video files and metadata are transmitted directly from your
+      computer to the official APIs of the platform you selected:
+    </p>
+    <ul>
+      <li><a href="https://www.tiktok.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">TikTok Privacy Policy</a></li>
+      <li><a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a></li>
+    </ul>
+
+    <h2>5. Data Retention &amp; Deletion (Revoking Access)</h2>
+    <p>You have full control over your data at all times:</p>
+    <ul>
+      <li><strong>Local Deletion:</strong> You can delete your local database or uninstall Build Channel at any time to permanently erase all locally stored settings, tokens, and project files.</li>
+      <li><strong>Revoke TikTok Access:</strong> Open TikTok &rarr; Settings and Privacy &rarr; Security &amp; Permissions &rarr; Apps and Services Permissions &rarr; remove <strong>Build Channel</strong>.</li>
+      <li><strong>Revoke Google/YouTube Access:</strong> Visit <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">Google Account Permissions</a> and remove <strong>Build Channel</strong>.</li>
+    </ul>
+
+    <h2>6. Children's Privacy</h2>
+    <p>
+      Build Channel is not directed to individuals under the age of 13 (or the minimum age required
+      in your jurisdiction). We do not knowingly collect personal information from children.
+    </p>
+
+    <h2>7. Changes to This Privacy Policy</h2>
+    <p>
+      We may update this Privacy Policy periodically to reflect improvements or legal requirements.
+      The "Last updated" date at the top of this page indicates the latest revision.
+    </p>
+
+    <h2>8. Contact Us</h2>
+    <p>
+      If you have questions about this Privacy Policy or data handling, contact us at:
+      <a href="mailto:support@yourdomain.com">support@yourdomain.com</a>
+      <!-- Replace with your real contact email before publishing -->
+    </p>
+
+    <footer>
+      &copy; 2026 Build Channel. All rights reserved. &middot;
+      <a href="./terms.html">Terms of Service</a>
+    </footer>
+  </main>
+</body>
+</html>

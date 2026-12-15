@@ -1,0 +1,51 @@
+# Rust build & Windows binary artifacts
+/target/
+/dist/
+/installer/Output/
+**/*.rs.bk
+*.exe
+*.msi
+*.pdb
+
+# Runtime data, SQLite databases, credentials, and generated media (NEVER commit)
+/data/
+/output/
+/cit-voice/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+yt-v3.json
+*client_secret*.json
+*.pem
+*.key
+
+# Node / Remotion / Website build & dependency artifacts
+**/node_modules/
+/remotion-template/out/
+/remotion-template/.remotion/
+/remotion-template/public/audio/AutoEpisode/
+/website/dist/
+/website/.vite/
+
+# Logs, temporary files & Python cache
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+*.tmp
+.tmp_*/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/

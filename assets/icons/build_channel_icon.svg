@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <!-- Matte dark rounded-square app icon backdrop -->
+  <rect x="12" y="12" width="1000" height="1000" rx="220" ry="220" fill="#181818" stroke="#2E2E2E" stroke-width="24"/>
+
+  <!-- "Build" modular blocks / timeline tracks -->
+  <rect x="180" y="272" width="216" height="116" rx="32" ry="32" fill="#90CAF9"/>
+  <rect x="180" y="454" width="264" height="116" rx="32" ry="32" fill="#F8FAFC"/>
+  <rect x="180" y="636" width="184" height="116" rx="32" ry="32" fill="#F5C04F"/>
+
+  <!-- "Channel" rounded Play triangle -->
+  <path d="M 504 324 Q 504 276 544.14 302.32 L 823.86 485.68 Q 864 512 823.86 538.32 L 544.14 721.68 Q 504 748 504 700 Z" fill="#F44336"/>
+</svg>
