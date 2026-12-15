@@ -12,7 +12,7 @@ use crate::logger::LogBuffer;
 use crate::models::{
     normalize_hh_mm, AiSkill, AppSettings, AutomationState, EngineCommand, EngineEvent,
     GeminiBackend, GeminiModelCache, LogEntry, LogLevel, PausedSession, PendingAction,
-    PipelineProgress, SeriesPlan,
+    PipelineProgress, SeriesPlan, YouTubePlaylistInfo,
 };
 use crate::services::engine::{spawn_engine, EngineHandle};
 use crate::storage::{self, Storage};
@@ -63,6 +63,7 @@ pub struct AutoYouTubeApp {
     pub log_panel_state: LogPanelState,
     pub pending_actions: HashSet<PendingAction>,
     pub paused_session: Option<PausedSession>,
+    pub youtube_playlists: Vec<YouTubePlaylistInfo>,
 }
 
 impl AutoYouTubeApp {
@@ -178,6 +179,7 @@ impl AutoYouTubeApp {
             log_panel_state: LogPanelState::default(),
             pending_actions: HashSet::new(),
             paused_session,
+            youtube_playlists: Vec::new(),
         }
     }
 
@@ -190,6 +192,7 @@ impl AutoYouTubeApp {
             }
             EngineCommand::TestRedisConnection { .. } => Some(PendingAction::TestRedis),
             EngineCommand::StartYoutubeOAuth => Some(PendingAction::YoutubeOAuth),
+            EngineCommand::FetchYouTubePlaylists => Some(PendingAction::FetchYouTubePlaylists),
             EngineCommand::StartTikTokOAuth => Some(PendingAction::TikTokOAuth),
             EngineCommand::ImportSkillFromUrl { .. } => Some(PendingAction::ImportSkill),
             EngineCommand::GeneratePlan(_) => Some(PendingAction::GeneratePlan),
@@ -269,6 +272,9 @@ impl AutoYouTubeApp {
                 }
                 EngineEvent::CitSidecarStatusChanged(status) => {
                     self.settings_state.cit_sidecar_status = status;
+                }
+                EngineEvent::YouTubePlaylistsUpdated(playlists) => {
+                    self.youtube_playlists = playlists;
                 }
                 EngineEvent::PausedSessionUpdated(session) => {
                     self.paused_session = session;
@@ -1027,6 +1033,7 @@ impl eframe::App for AutoYouTubeApp {
                             &self.progress,
                             &self.pending_actions,
                             self.paused_session.as_ref(),
+                            &self.youtube_playlists,
                         );
                         for action in actions {
                             match action {
@@ -1101,6 +1108,43 @@ impl eframe::App for AutoYouTubeApp {
                                 }
                                 PlannerAction::QueryTikTokCreatorInfo => {
                                     self.send_command(EngineCommand::QueryTikTokCreatorInfo);
+                                }
+                                PlannerAction::UpdatePlanPlaylist {
+                                    plan_id,
+                                    playlist_id,
+                                } => {
+                                    if let Some(plan) =
+                                        self.plans.iter_mut().find(|p| p.id == plan_id)
+                                    {
+                                        plan.youtube_playlist_id = playlist_id.clone();
+                                        let plan_clone = plan.clone();
+                                        match self.storage.upsert_plan(&plan_clone) {
+                                            Ok(_) => {
+                                                let msg = match playlist_id.as_deref() {
+                                                    Some(pid) => format!(
+                                                        "Đã gắn YouTube Playlist ({pid}) cho series '{}'.",
+                                                        plan_clone.name
+                                                    ),
+                                                    None => format!(
+                                                        "Đã bỏ chọn YouTube Playlist cho series '{}'.",
+                                                        plan_clone.name
+                                                    ),
+                                                };
+                                                self.notification = Some(ToastNotification {
+                                                    is_error: false,
+                                                    message: msg,
+                                                });
+                                            }
+                                            Err(err) => {
+                                                self.notification = Some(ToastNotification {
+                                                    is_error: true,
+                                                    message: format!(
+                                                        "Lỗi lưu YouTube Playlist: {err}"
+                                                    ),
+                                                });
+                                            }
+                                        }
+                                    }
                                 }
                                 PlannerAction::PublishEpisodeToTikTok(req) => {
                                     self.send_command(EngineCommand::PublishEpisodeToTikTok(req));

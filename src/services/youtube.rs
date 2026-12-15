@@ -10,16 +10,19 @@ use tiny_http::{Header, Response, Server};
 use uuid::Uuid;
 
 use crate::logger::AppLogger;
-use crate::models::{AppSettings, Episode};
+use crate::models::{AppSettings, Episode, YouTubePlaylistInfo};
 
 pub const OAUTH_BIND_ADDR: &str = "127.0.0.1:8765";
 pub const OAUTH_REDIRECT_URI: &str = "http://127.0.0.1:8765/oauth2callback";
-const OAUTH_SCOPES: &str =
-    "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
+const OAUTH_SCOPES: &str = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.force-ssl";
 const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const YOUTUBE_CHANNELS_URL: &str =
     "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true";
+const YOUTUBE_PLAYLISTS_URL: &str =
+    "https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails,status&mine=true&maxResults=50";
+const YOUTUBE_PLAYLIST_ITEMS_URL: &str =
+    "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet";
 const YOUTUBE_RESUMABLE_UPLOAD_URL: &str =
     "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status";
 const YOUTUBE_THUMBNAIL_UPLOAD_URL: &str =
@@ -593,6 +596,234 @@ async fn initiate_resumable_session(
         .context("Failed to initiate YouTube resumable upload session")
 }
 
+/// Parses a `playlists.list` JSON response body into `(playlists, next_page_token)`.
+pub fn parse_playlists_response(raw: &str) -> Result<(Vec<YouTubePlaylistInfo>, Option<String>)> {
+    let parsed: Value =
+        serde_json::from_str(raw).context("Không thể phân tích JSON danh sách YouTube Playlist")?;
+    let next_page = parsed
+        .get("nextPageToken")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let mut out = Vec::new();
+    if let Some(items) = parsed.get("items").and_then(Value::as_array) {
+        for item in items {
+            let id = item
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            if id.is_empty() {
+                continue;
+            }
+            let title = item
+                .pointer("/snippet/title")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(id);
+            let item_count = item
+                .pointer("/contentDetails/itemCount")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let privacy_status = item
+                .pointer("/status/privacyStatus")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("")
+                .to_string();
+            out.push(YouTubePlaylistInfo {
+                id: id.to_string(),
+                title: title.to_string(),
+                item_count,
+                privacy_status,
+            });
+        }
+    }
+    Ok((out, next_page))
+}
+
+/// Builds the JSON payload for `POST /youtube/v3/playlistItems?part=snippet`.
+pub fn build_playlist_item_payload(playlist_id: &str, video_id: &str) -> Value {
+    json!({
+        "snippet": {
+            "playlistId": playlist_id.trim(),
+            "resourceId": {
+                "kind": "youtube#video",
+                "videoId": video_id.trim()
+            }
+        }
+    })
+}
+
+/// Fetches the authenticated channel's YouTube playlists via `playlists.list?mine=true`.
+/// Returns `(playlists, refreshed_access_token)`.
+pub async fn fetch_playlists(
+    settings: &AppSettings,
+    logger: &AppLogger,
+) -> Result<(Vec<YouTubePlaylistInfo>, Option<String>)> {
+    if !settings.has_youtube_oauth() {
+        return Err(anyhow!(
+            "Chưa kết nối tài khoản YouTube OAuth2. Vui lòng vào Cài đặt -> Kết nối YouTube trước."
+        ));
+    }
+
+    let client = build_http_client(30)?;
+    let mut refreshed_token: Option<String> = None;
+    let mut access_token = settings.youtube_access_token.trim().to_string();
+    if access_token.is_empty() {
+        let fresh = refresh_access_token(settings).await?;
+        refreshed_token = Some(fresh.clone());
+        access_token = fresh;
+    }
+
+    logger.step("YouTube/Playlist", "Đang tải danh sách YouTube Playlist...");
+
+    let mut all_playlists: Vec<YouTubePlaylistInfo> = Vec::new();
+    let mut page_token: Option<String> = None;
+
+    for _page in 0..4 {
+        let url = match &page_token {
+            Some(tok) => format!(
+                "{YOUTUBE_PLAYLISTS_URL}&pageToken={}",
+                urlencoding::encode(tok)
+            ),
+            None => YOUTUBE_PLAYLISTS_URL.to_string(),
+        };
+
+        let mut resp = client
+            .get(&url)
+            .header(AUTHORIZATION, format!("Bearer {access_token}"))
+            .send()
+            .await
+            .context("Failed to call YouTube playlists.list")?;
+
+        if resp.status() == StatusCode::UNAUTHORIZED
+            && !settings.youtube_refresh_token.trim().is_empty()
+        {
+            logger.info(
+                "YouTube/Playlist",
+                "YouTube access token hết hạn — đang tự động làm mới...",
+            );
+            let fresh = refresh_access_token(settings).await?;
+            refreshed_token = Some(fresh.clone());
+            access_token = fresh;
+            resp = client
+                .get(&url)
+                .header(AUTHORIZATION, format!("Bearer {access_token}"))
+                .send()
+                .await
+                .context("Failed to retry YouTube playlists.list after token refresh")?;
+        }
+
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            let hint = if status == StatusCode::FORBIDDEN {
+                " (Nếu báo thiếu quyền scope, hãy vào Cài đặt -> Kết nối lại tài khoản YouTube để cấp quyền youtube.force-ssl)"
+            } else {
+                ""
+            };
+            return Err(anyhow!(
+                "Tải danh sách YouTube Playlist thất bại (HTTP {status}){hint}: {}",
+                body.chars().take(280).collect::<String>()
+            ));
+        }
+
+        let (batch, next) = parse_playlists_response(&body)?;
+        all_playlists.extend(batch);
+        if next.is_none() {
+            break;
+        }
+        page_token = next;
+    }
+
+    logger.success(
+        "YouTube/Playlist",
+        format!("Đã tải {} YouTube Playlist từ kênh của bạn.", all_playlists.len()),
+    );
+
+    Ok((all_playlists, refreshed_token))
+}
+
+/// Inserts an uploaded video into a YouTube playlist via `playlistItems.insert`.
+/// Returns `Some(new_access_token)` if the token was refreshed during the call.
+pub async fn add_video_to_playlist(
+    settings: &AppSettings,
+    playlist_id: &str,
+    video_id: &str,
+    logger: &AppLogger,
+) -> Result<Option<String>> {
+    let pid = playlist_id.trim();
+    let vid = video_id.trim();
+    if pid.is_empty() || vid.is_empty() {
+        return Ok(None);
+    }
+
+    let client = build_http_client(30)?;
+    let mut refreshed_token: Option<String> = None;
+    let mut access_token = settings.youtube_access_token.trim().to_string();
+    if access_token.is_empty() {
+        let fresh = refresh_access_token(settings).await?;
+        refreshed_token = Some(fresh.clone());
+        access_token = fresh;
+    }
+
+    let payload = build_playlist_item_payload(pid, vid);
+    logger.step(
+        "YouTube/Playlist",
+        format!("Đang thêm video '{vid}' vào Playlist '{pid}'..."),
+    );
+
+    let mut resp = client
+        .post(YOUTUBE_PLAYLIST_ITEMS_URL)
+        .header(AUTHORIZATION, format!("Bearer {access_token}"))
+        .header(CONTENT_TYPE, "application/json; charset=UTF-8")
+        .json(&payload)
+        .send()
+        .await
+        .context("Failed to call YouTube playlistItems.insert")?;
+
+    if resp.status() == StatusCode::UNAUTHORIZED
+        && !settings.youtube_refresh_token.trim().is_empty()
+    {
+        let fresh = refresh_access_token(settings).await?;
+        refreshed_token = Some(fresh.clone());
+        access_token = fresh;
+        resp = client
+            .post(YOUTUBE_PLAYLIST_ITEMS_URL)
+            .header(AUTHORIZATION, format!("Bearer {access_token}"))
+            .header(CONTENT_TYPE, "application/json; charset=UTF-8")
+            .json(&payload)
+            .send()
+            .await
+            .context("Failed to retry YouTube playlistItems.insert after token refresh")?;
+    }
+
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let hint = if status == StatusCode::FORBIDDEN {
+            " — Hãy vào Cài đặt -> Kết nối lại YouTube để cấp quyền 'youtube.force-ssl'."
+        } else {
+            ""
+        };
+        return Err(anyhow!(
+            "Thêm video vào Playlist thất bại (HTTP {status}){hint}: {}",
+            body.chars().take(280).collect::<String>()
+        ));
+    }
+
+    logger.success(
+        "YouTube/Playlist",
+        format!("Đã thêm video '{vid}' vào Playlist '{pid}' thành công!"),
+    );
+
+    Ok(refreshed_token)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -607,6 +838,44 @@ mod tests {
         assert!(url.contains("prompt=consent"));
         assert!(url.contains("state=state-123"));
         assert!(url.contains("youtube.upload"));
+        assert!(url.contains("youtube.force-ssl"));
+    }
+
+    #[test]
+    fn parse_playlists_response_extracts_items_and_next_page() {
+        let raw = r#"{
+            "nextPageToken": "PAGE_2",
+            "items": [
+                {
+                    "id": "PL12345",
+                    "snippet": { "title": "Học Rust Thực Chiến" },
+                    "contentDetails": { "itemCount": 12 },
+                    "status": { "privacyStatus": "public" }
+                },
+                {
+                    "id": "PL99999",
+                    "snippet": { "title": "System Design" },
+                    "contentDetails": { "itemCount": 5 },
+                    "status": { "privacyStatus": "unlisted" }
+                }
+            ]
+        }"#;
+        let (items, next) = parse_playlists_response(raw).unwrap();
+        assert_eq!(next.as_deref(), Some("PAGE_2"));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].id, "PL12345");
+        assert_eq!(items[0].title, "Học Rust Thực Chiến");
+        assert_eq!(items[0].item_count, 12);
+        assert_eq!(items[0].privacy_status, "public");
+        assert_eq!(items[1].id, "PL99999");
+    }
+
+    #[test]
+    fn build_playlist_item_payload_matches_youtube_v3_schema() {
+        let payload = build_playlist_item_payload(" PL_ABC ", " vid_123 ");
+        assert_eq!(payload["snippet"]["playlistId"], "PL_ABC");
+        assert_eq!(payload["snippet"]["resourceId"]["kind"], "youtube#video");
+        assert_eq!(payload["snippet"]["resourceId"]["videoId"], "vid_123");
     }
 
     #[test]

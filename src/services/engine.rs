@@ -461,6 +461,46 @@ pub fn spawn_engine(
                             });
                         }
 
+                        EngineCommand::FetchYouTubePlaylists => {
+                            let st = Arc::clone(&state);
+                            let tx = internal_tx.clone();
+                            let log = logger.clone();
+                            tokio::spawn(async move {
+                                let _action_guard = ActionGuard::new(
+                                    PendingAction::FetchYouTubePlaylists,
+                                    tx.clone(),
+                                );
+                                let settings = st.read().await.settings.clone();
+                                match youtube::fetch_playlists(&settings, &log).await {
+                                    Ok((playlists, refreshed)) => {
+                                        if let Some(new_at) = refreshed {
+                                            let updated = {
+                                                let mut guard = st.write().await;
+                                                guard.settings.youtube_access_token = new_at;
+                                                let snap = guard.settings.clone();
+                                                let _ = guard.storage.save_settings(&snap);
+                                                snap
+                                            };
+                                            let _ = tx.send(EngineEvent::SettingsUpdated(updated));
+                                        }
+                                        let count = playlists.len();
+                                        let _ = tx
+                                            .send(EngineEvent::YouTubePlaylistsUpdated(playlists));
+                                        emit_notification(
+                                            &tx,
+                                            false,
+                                            format!("Đã tải {count} YouTube Playlist."),
+                                        );
+                                    }
+                                    Err(err) => {
+                                        let msg = format!("{err}");
+                                        log.error("YouTube/Playlist", &msg);
+                                        emit_notification(&tx, true, msg);
+                                    }
+                                }
+                            });
+                        }
+
                         EngineCommand::StartTikTokOAuth => {
                             let st = Arc::clone(&state);
                             let tx = internal_tx.clone();
@@ -3012,6 +3052,49 @@ async fn execute_episode_pipeline(
 
     if !dry_run {
         video::clear_episode_tts_cache(&settings, plan_id, ep_index);
+    }
+
+    // Best-effort automatic YouTube Playlist insertion (configured per SeriesPlan).
+    if let Some(playlist_id) = plan_snapshot
+        .youtube_playlist_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if dry_run {
+            logger.info(
+                "YouTube/Playlist",
+                format!(
+                    "[DRY RUN] Bỏ qua thêm video '{video_id}' vào YouTube Playlist '{playlist_id}'."
+                ),
+            );
+        } else {
+            let latest_settings = state.read().await.settings.clone();
+            match youtube::add_video_to_playlist(&latest_settings, playlist_id, &video_id, logger)
+                .await
+            {
+                Ok(refreshed) => {
+                    if let Some(new_at) = refreshed {
+                        let updated = {
+                            let mut guard = state.write().await;
+                            guard.settings.youtube_access_token = new_at;
+                            let snap = guard.settings.clone();
+                            let _ = guard.storage.save_settings(&snap);
+                            snap
+                        };
+                        let _ = tx.send(EngineEvent::SettingsUpdated(updated));
+                    }
+                }
+                Err(err) => {
+                    logger.warn(
+                        "YouTube/Playlist",
+                        format!(
+                            "Video Tập #{ep_index} đã đăng YouTube thành công nhưng thêm vào Playlist '{playlist_id}' thất bại: {err}"
+                        ),
+                    );
+                }
+            }
+        }
     }
 
     // Best-effort parallel TikTok upload (Inbox Draft so automated runs stay 100% compliant

@@ -7,6 +7,7 @@ use crate::models::{
     default_publish_time, normalize_hh_mm, AiSkill, AutomationState, EngineCommand, Episode,
     EpisodeStatus, EpisodeVideoFormat, PausedSession, PendingAction, PipelineProgress, PlanRequest,
     SeriesPlan, TikTokCreatorInfo, TikTokPublishMode, TikTokPublishRequest, TikTokPublishResult,
+    YouTubePlaylistInfo,
 };
 use crate::ui::datetime_picker;
 use crate::ui::theme::{self, ActionButtonKind, ResponseCursorExt};
@@ -337,6 +338,10 @@ pub enum PlannerAction {
         episode_id: String,
         video_format: EpisodeVideoFormat,
     },
+    UpdatePlanPlaylist {
+        plan_id: String,
+        playlist_id: Option<String>,
+    },
     QueryTikTokCreatorInfo,
     PublishEpisodeToTikTok(TikTokPublishRequest),
     SaveEpisode { plan_id: String, episode: Episode },
@@ -351,6 +356,7 @@ pub fn render_planner(
     progress: &PipelineProgress,
     pending_actions: &HashSet<PendingAction>,
     paused_session: Option<&PausedSession>,
+    youtube_playlists: &[YouTubePlaylistInfo],
 ) -> Vec<PlannerAction> {
     let mut actions = Vec::new();
     let is_busy = progress.state.is_busy();
@@ -834,6 +840,99 @@ pub fn render_planner(
                 ),
                 theme::ACCENT_EMERALD,
             );
+        });
+
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(format!(
+                    "{} YouTube Playlist:",
+                    egui_phosphor::regular::LIST_PLUS
+                ))
+                .size(12.0)
+                .color(theme::TEXT_SECONDARY),
+            );
+
+            let current_playlist_id = plan
+                .youtube_playlist_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let selected_playlist_label = match current_playlist_id {
+                None => "— Không thêm vào Playlist —".to_string(),
+                Some(pid) => youtube_playlists
+                    .iter()
+                    .find(|p| p.id == pid)
+                    .map(|p| format!("{} ({} video)", p.title, p.item_count))
+                    .unwrap_or_else(|| format!("Playlist ID: {pid}")),
+            };
+
+            let mut next_playlist_selection: Option<Option<String>> = None;
+            egui::ComboBox::from_id_salt(("plan_yt_playlist_combo", &plan.id))
+                .width(240.0)
+                .selected_text(selected_playlist_label)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(
+                            current_playlist_id.is_none(),
+                            "— Không thêm vào Playlist —",
+                        )
+                        .with_action_cursor()
+                        .clicked()
+                    {
+                        next_playlist_selection = Some(None);
+                    }
+                    for pl in youtube_playlists {
+                        let is_sel = current_playlist_id == Some(pl.id.as_str());
+                        let label = if pl.privacy_status.is_empty() {
+                            format!("{} ({} video)", pl.title, pl.item_count)
+                        } else {
+                            format!(
+                                "{} ({} video · {})",
+                                pl.title, pl.item_count, pl.privacy_status
+                            )
+                        };
+                        if ui
+                            .selectable_label(is_sel, label)
+                            .with_action_cursor()
+                            .clicked()
+                        {
+                            next_playlist_selection = Some(Some(pl.id.clone()));
+                        }
+                    }
+                })
+                .response
+                .with_action_cursor();
+
+            if let Some(new_pl) = next_playlist_selection {
+                if new_pl.as_deref() != current_playlist_id {
+                    actions.push(PlannerAction::UpdatePlanPlaylist {
+                        plan_id: plan.id.clone(),
+                        playlist_id: new_pl,
+                    });
+                }
+            }
+
+            let is_fetching_playlists =
+                pending_actions.contains(&PendingAction::FetchYouTubePlaylists);
+            if theme::loading_button(
+                ui,
+                true,
+                is_fetching_playlists,
+                format!(
+                    "{} Tải Playlist",
+                    egui_phosphor::regular::ARROWS_CLOCKWISE
+                ),
+                "Đang tải Playlist...",
+                ActionButtonKind::Secondary,
+            )
+            .on_hover_text(
+                "Tải danh sách YouTube Playlist của kênh đã kết nối (cần cấp quyền youtube.force-ssl trong Cài đặt -> Kết nối YouTube)",
+            )
+            .clicked()
+            {
+                actions.push(PlannerAction::Command(EngineCommand::FetchYouTubePlaylists));
+            }
         });
 
         if let Some(ps) = paused_session {

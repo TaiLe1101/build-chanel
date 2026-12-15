@@ -32,8 +32,8 @@ const TIKTOK_INBOX_UPLOAD_INIT_URL: &str =
 const TIKTOK_PUBLISH_STATUS_URL: &str =
     "https://open.tiktokapis.com/v2/post/publish/status/fetch/";
 
-const MIN_CHUNK_SIZE: u64 = 5 * 1024 * 1024; // 5 MB
-const DEFAULT_CHUNK_SIZE: u64 = 10 * 1024 * 1024; // 10 MB
+const MAX_SINGLE_CHUNK_SIZE: u64 = 60 * 1024 * 1024; // 60 MB (safely under TikTok's 64,000,000-byte single-chunk cap)
+const DEFAULT_CHUNK_SIZE: u64 = 10 * 1024 * 1024; // 10 MB (within TikTok's [5 MB, 64 MB] multi-chunk range)
 
 #[derive(Debug, Clone)]
 pub struct TikTokAuthTokens {
@@ -103,22 +103,19 @@ fn parse_query_params(url_path: &str) -> HashMap<String, String> {
     map
 }
 
-/// Computes `(chunk_size, total_chunk_count)` conforming to TikTok Content Posting API rules:
-/// - Single chunk for files <= 10 MB
-/// - Multi-chunk (10 MB) for larger files; trailing remainder < 5 MB is merged into the last chunk.
+/// Computes `(chunk_size, total_chunk_count)` conforming strictly to TikTok Content Posting API:
+/// - Files <= 60 MB: uploaded as a single chunk with `chunk_size == file_size` and `total_chunk_count == 1`.
+/// - Larger files: `total_chunk_count = floor(file_size / chunk_size)` (TikTok rejects ceil; the final
+///   chunk absorbs any trailing remainder `< chunk_size`, staying well under TikTok's 128 MB last-chunk cap).
 pub fn compute_upload_chunk_plan(file_size: u64) -> (u64, u64) {
     if file_size == 0 {
         return (0, 0);
     }
-    if file_size <= DEFAULT_CHUNK_SIZE {
+    if file_size <= MAX_SINGLE_CHUNK_SIZE {
         return (file_size, 1);
     }
-    let mut chunks = file_size / DEFAULT_CHUNK_SIZE;
-    let remainder = file_size % DEFAULT_CHUNK_SIZE;
-    if remainder >= MIN_CHUNK_SIZE {
-        chunks += 1;
-    }
-    (DEFAULT_CHUNK_SIZE, chunks.max(1))
+    let chunks = (file_size / DEFAULT_CHUNK_SIZE).max(1);
+    (DEFAULT_CHUNK_SIZE, chunks)
 }
 
 /// Builds the JSON payload for TikTok Direct Post (`/v2/post/publish/video/init/`).
@@ -831,12 +828,28 @@ mod tests {
 
     #[test]
     fn compute_upload_chunk_plan_respects_tiktok_min_chunk_rules() {
-        assert_eq!(compute_upload_chunk_plan(3 * 1024 * 1024), (3 * 1024 * 1024, 1));
-        assert_eq!(compute_upload_chunk_plan(10 * 1024 * 1024), (10 * 1024 * 1024, 1));
-        // 12 MB -> remainder 2 MB (< 5 MB) merged into 1 chunk
-        assert_eq!(compute_upload_chunk_plan(12 * 1024 * 1024), (10 * 1024 * 1024, 1));
-        // 16 MB -> remainder 6 MB (>= 5 MB) => 2 chunks
-        assert_eq!(compute_upload_chunk_plan(16 * 1024 * 1024), (10 * 1024 * 1024, 2));
+        assert_eq!(compute_upload_chunk_plan(0), (0, 0));
+        assert_eq!(
+            compute_upload_chunk_plan(3 * 1024 * 1024),
+            (3 * 1024 * 1024, 1)
+        );
+        assert_eq!(
+            compute_upload_chunk_plan(12 * 1024 * 1024),
+            (12 * 1024 * 1024, 1)
+        );
+        assert_eq!(
+            compute_upload_chunk_plan(16 * 1024 * 1024),
+            (16 * 1024 * 1024, 1)
+        );
+        assert_eq!(
+            compute_upload_chunk_plan(60 * 1024 * 1024),
+            (60 * 1024 * 1024, 1)
+        );
+        // 76 MB (> 60 MB) -> floor(76 / 10) = 7 chunks (last chunk absorbs 6 MB -> 16 MB <= 128 MB)
+        assert_eq!(
+            compute_upload_chunk_plan(76 * 1024 * 1024),
+            (10 * 1024 * 1024, 7)
+        );
     }
 
     #[test]

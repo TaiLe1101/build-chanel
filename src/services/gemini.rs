@@ -2711,6 +2711,7 @@ pub fn parse_series_plan_response(raw: &str, request: &PlanRequest) -> Result<Se
         created_at: Local::now().to_rfc3339(),
         episodes,
         is_active: true,
+        youtube_playlist_id: None,
     })
 }
 

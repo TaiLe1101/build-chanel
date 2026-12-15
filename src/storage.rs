@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS series_plans (
     default_publish_time TEXT NOT NULL DEFAULT '19:00',
     language TEXT NOT NULL,
     extra_instructions TEXT NOT NULL,
+    youtube_playlist_id TEXT,
     sort_order INTEGER NOT NULL DEFAULT 0
 );
 
@@ -503,6 +504,12 @@ impl Storage {
             "series_plans",
             "default_publish_time",
             "ALTER TABLE series_plans ADD COLUMN default_publish_time TEXT NOT NULL DEFAULT '19:00'",
+        )?;
+        Self::ensure_column_exists(
+            conn,
+            "series_plans",
+            "youtube_playlist_id",
+            "ALTER TABLE series_plans ADD COLUMN youtube_playlist_id TEXT",
         )?;
         Self::ensure_column_exists(
             conn,
@@ -1031,8 +1038,9 @@ impl Storage {
             "INSERT INTO series_plans (
                 id, name, created_at, is_active, topic, min_episodes,
                 min_duration_mins, max_duration_mins, episodes_per_day,
-                start_date, default_publish_time, language, extra_instructions, sort_order
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                start_date, default_publish_time, language, extra_instructions,
+                youtube_playlist_id, sort_order
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 created_at = excluded.created_at,
@@ -1046,6 +1054,7 @@ impl Storage {
                 default_publish_time = excluded.default_publish_time,
                 language = excluded.language,
                 extra_instructions = excluded.extra_instructions,
+                youtube_playlist_id = excluded.youtube_playlist_id,
                 sort_order = excluded.sort_order",
             params![
                 plan.id,
@@ -1061,6 +1070,7 @@ impl Storage {
                 plan.request.default_publish_time,
                 plan.request.language,
                 plan.request.extra_instructions,
+                plan.youtube_playlist_id.as_deref(),
                 sort_order,
             ],
         )
@@ -1140,7 +1150,8 @@ impl Storage {
             .prepare(
                 "SELECT id, name, created_at, is_active, topic, min_episodes,
                         min_duration_mins, max_duration_mins, episodes_per_day,
-                        start_date, default_publish_time, language, extra_instructions
+                        start_date, default_publish_time, language, extra_instructions,
+                        youtube_playlist_id
                  FROM series_plans
                  ORDER BY sort_order ASC, rowid ASC",
             )
@@ -1183,6 +1194,7 @@ impl Storage {
                         extra_instructions: row.get(12)?,
                     },
                     episodes: Vec::new(),
+                    youtube_playlist_id: row.get(13)?,
                 })
             })
             .context("Failed to query series_plans")?;
@@ -2133,6 +2145,7 @@ description: >-
             created_at: "2026-12-06T08:00:00+07:00".to_string(),
             episodes: vec![ep1, ep2],
             is_active: true,
+            youtube_playlist_id: Some("PL_RUST_01".to_string()),
         };
 
         let plans_after_upsert = storage

@@ -660,6 +660,15 @@ impl Episode {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct YouTubePlaylistInfo {
+    pub id: String,
+    pub title: String,
+    pub item_count: u64,
+    pub privacy_status: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SeriesPlan {
@@ -669,6 +678,8 @@ pub struct SeriesPlan {
     pub created_at: String,
     pub episodes: Vec<Episode>,
     pub is_active: bool,
+    #[serde(default)]
+    pub youtube_playlist_id: Option<String>,
 }
 
 impl Default for SeriesPlan {
@@ -680,6 +691,7 @@ impl Default for SeriesPlan {
             created_at: Local::now().to_rfc3339(),
             episodes: Vec::new(),
             is_active: true,
+            youtube_playlist_id: None,
         }
     }
 }
@@ -1217,6 +1229,7 @@ pub enum PendingAction {
     ToggleCitSidecar,
     TestRedis,
     YoutubeOAuth,
+    FetchYouTubePlaylists,
     TikTokOAuth,
     ImportSkill,
     GeneratePlan,
@@ -1290,6 +1303,7 @@ pub enum EngineCommand {
     },
     NotifyScheduleChanged,
     StartYoutubeOAuth,
+    FetchYouTubePlaylists,
     StartTikTokOAuth,
     QueryTikTokCreatorInfo,
     PublishEpisodeToTikTok(TikTokPublishRequest),
@@ -1313,6 +1327,7 @@ pub enum EngineEvent {
         engine_summary: String,
     },
     CitSidecarStatusChanged(CitSidecarStatus),
+    YouTubePlaylistsUpdated(Vec<YouTubePlaylistInfo>),
     PausedSessionUpdated(Option<PausedSession>),
     ActionFinished(PendingAction),
     SkillsUpdated(Vec<AiSkill>),
